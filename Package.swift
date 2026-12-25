@@ -27,11 +27,17 @@ let package = Package(
     ],
     targets: [
         .systemLibrary(name: "CSQLite", path: "Sources/CSQLite"),
+        .systemLibrary(
+            name: "CLibSSH2",
+            pkgConfig: "libssh2",
+            providers: [.brew(["libssh2", "pkgconf"]), .apt(["libssh2-1-dev", "pkg-config"])]
+        ),
         .target(
             name: "OpenborldCore",
             dependencies: [
                 .product(name: "Crypto", package: "swift-crypto"),
                 "CSQLite",
+                .target(name: "CLibSSH2", condition: .when(platforms: [.macOS, .linux])),
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v5),

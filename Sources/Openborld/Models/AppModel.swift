@@ -20,6 +20,7 @@ public final class AppModel {
     public let connections: ConnectionStore
     public let places: PlacesStore
     public let transfers: TransferManager
+    let finderMounts = SFTPFinderMounts.shared
 
     public var left: BrowserModel
     public var right: BrowserModel
@@ -49,6 +50,7 @@ public final class AppModel {
     public enum Presentation: Identifiable {
         case addConnection
         case editConnection(Connection)
+        case finderMount(Connection)
         case newFolder(Pane)
         case rename(Pane, CloudItem)
         case newContainer(Pane)
@@ -61,6 +63,7 @@ public final class AppModel {
             switch self {
             case .addConnection: "addConnection"
             case .editConnection(let connection): "edit-\(connection.id)"
+            case .finderMount(let connection): "finderMount-\(connection.id)"
             case .newFolder(let pane): "newFolder-\(pane.rawValue)"
             case .rename(let pane, let item): "rename-\(pane.rawValue)-\(item.id)"
             case .newContainer(let pane): "newContainer-\(pane.rawValue)"
@@ -179,6 +182,41 @@ public final class AppModel {
 
     private func report(_ error: Error, while action: String) {
         show("Couldn't \(action).", level: .error, detail: TransferManager.describe(error))
+    }
+
+    func mountInFinder(_ connection: Connection, allowsWrites: Bool) async {
+        show("Mounting “\(connection.name)” in Finder…")
+        do {
+            let volume = try await finderMounts.mount(connection, secrets: Keychain.load(connection.id),
+                                                      allowsWrites: allowsWrites)
+            NSWorkspace.shared.open(volume)
+            let access = allowsWrites ? "read/write" : "read-only"
+            show("Mounted “\(connection.name)” \(access).", level: .success)
+        } catch {
+            report(error, while: "mount the SFTP connection in Finder")
+        }
+    }
+
+    func ejectFinderMount(_ connection: Connection) async {
+        do {
+            try await finderMounts.eject(connection.id)
+            show("Ejected “\(connection.name)”.", level: .success)
+        } catch {
+            report(error, while: "eject the SFTP volume")
+        }
+    }
+
+    func removeConnection(_ connection: Connection) async {
+        do {
+            try await finderMounts.eject(connection.id)
+            connections.remove(connection.id)
+        } catch {
+            report(error, while: "eject the SFTP volume")
+        }
+    }
+
+    func showInFinder(_ volume: URL) {
+        NSWorkspace.shared.open(volume)
     }
 
     // MARK: - Navigation from the sidebar

@@ -30,6 +30,9 @@ jobs:
       - name: Swift version
         run: swift --version
 
+      - name: Install SFTP build dependencies
+        run: brew install libssh2 pkgconf
+
       - name: Build
         run: swift build -c release
 
@@ -49,7 +52,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    # A required check: the portable core builds and passes all 56 tests here,
+    # A required check: the portable core builds and passes all 57 tests here,
     # so a change that breaks Linux should fail the PR rather than be noticed
     # months later.
     name: Linux — portable core
@@ -60,11 +63,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install sqlite headers and python
+      - name: Install build and test dependencies
         # python3 runs the mock cloud server. Without it the eight provider
         # integration tests skip, and those are precisely the ones that
         # exercise corelibs URLSession — the part most likely to differ.
-        run: apt-get update && apt-get install -y libsqlite3-dev python3
+        run: apt-get update && apt-get install -y libsqlite3-dev libssh2-1-dev pkg-config python3
 
       - name: Build the portable core
         run: swift build --product openborld-tests

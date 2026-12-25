@@ -2,7 +2,7 @@
 
 # Openborld
 
-**A free, open-source cloud storage manager for macOS — S3, Azure Blob, and WebDAV in one window.**
+**A free, open-source file transfer and cloud storage manager for macOS — S3, Azure Blob, WebDAV, and SFTP in one window.**
 
 [![CI](https://github.com/Mrhudson69/Openborld/actions/workflows/ci.yml/badge.svg)](https://github.com/Mrhudson69/Openborld/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -24,15 +24,10 @@ and browse them like folders on your Mac — with a dual-pane file manager for
 dragging files between two different clouds.
 
 No subscription. No account. No telemetry. No file-size limits.
-A 6 MB app that idles around 60 MB of memory.
 
-> **Status: early, and honest about it.** The Azure, S3, and WebDAV providers
-> are implemented and covered by an integration suite that verifies every
-> request signature against an independent implementation. The cloud-drive
-> providers (Google Drive, Dropbox, OneDrive…) and the file-transfer protocols
-> (FTP, SFTP, SMB) are **not** implemented — the connection picker marks them
-> unavailable rather than offering something that fails on first use.
-> See [Provider support](#provider-support).
+> Azure Blob, S3, WebDAV, and SFTP are available. The integration suite
+> checks Azure and S3 request signatures against an independent implementation.
+> See [Provider support](#provider-support) for the full list.
 
 ---
 
@@ -131,6 +126,7 @@ open build/Openborld.app
 | Script | What it does |
 |---|---|
 | `Scripts/build-app.sh [debug\|release]` | Compiles and assembles `Openborld.app`, generates the icon, ad-hoc signs it. |
+| `Scripts/build-sftp-dependencies.sh` | Builds checksum-verified libssh2 and OpenSSL sources for the app bundle. |
 | `Scripts/release.sh ["Developer ID …"]` | Builds and packages a distributable `.zip`. Prints notarization steps. |
 | `Scripts/check-portability.sh` | Fails if Apple-only API appears in the portable core. |
 | `Scripts/make-icon.sh <out.icns>` | Draws the app icon from code. |
@@ -211,6 +207,42 @@ path** blank — `/remote.php/dav/files/<username>` is filled in for you. If
 your account has two-factor authentication, generate an app password rather
 than using your login password.
 
+### SFTP
+
+Choose **SFTP** under **File Transfer Protocols** and enter the hostname,
+username, and port (22 by default). Authenticate with a password or choose an
+OpenSSH or PEM private key file and enter its passphrase if it has one.
+Openborld stores the credentials in your Keychain.
+
+Leave **Base Path** blank to start in the login directory, or set an absolute
+server path, such as `/shared/files`. Click **Test** or **Save** to connect.
+On the first connection, Openborld shows the server's host key fingerprint.
+Choose **Trust and Connect** to approve it. The saved connection remembers that
+key and stops if the server presents a different one.
+
+**Server Host Key Type** defaults to **Automatic**, which prefers Ed25519,
+followed by ECDSA and RSA.
+
+SFTP supports browsing, folder creation, rename, deletion, and streamed uploads
+and downloads. Retries restart the transfer. Replacing an existing file depends
+on the server's rename support.
+
+#### Mount an SFTP connection in Finder
+
+Control-click a saved SFTP connection and choose **Mount in Finder…**. Leave
+**Allow writes** unchecked for read-only access, or check it to save changes
+from Finder and other apps.
+Openborld downloads a checksum-verified rclone helper into your user account on
+first use. The helper uses macOS’s built-in NFS client to present the files as a
+Finder volume. It uses the saved SFTP credentials and verifies the server key.
+Setup and mounting require neither sudo nor macFUSE.
+
+Use **Eject Finder Volume** in Openborld to check that queued writes have
+uploaded before ejecting. If the mount is interrupted, Openborld keeps pending
+writes on disk and resumes them when you remount the same connection with
+**Allow writes** checked. The volume is only served on this Mac. Other local
+users or processes may be able to access it, including writing when enabled.
+
 ---
 
 ## Using Openborld
@@ -249,7 +281,9 @@ You can also drag files in from Finder to upload them.
 Folder listings are cached, so revisiting a folder paints immediately while a
 fresh listing loads behind it. Large directories page in progressively rather
 than blocking on a full enumeration. Connections and their TLS sessions are
-reused, so changing folders costs one request, not a reconnect.
+reused, so changing folders costs one request, not a reconnect. SFTP reuses
+one SSH session per saved connection for browsing. Transfers use separate
+sessions, and the browsing session closes after 30 seconds idle.
 
 If you'd rather always wait for live data, turn off *Show cached listings while
 refreshing* in Settings → Cache.
@@ -266,9 +300,10 @@ refreshing* in Settings → Cache.
 | **Backblaze B2** | ✅ Via the S3 API. |
 | **Google Cloud Storage** | ✅ Via the S3-compatible XML API with HMAC keys. |
 | **WebDAV / Nextcloud / ownCloud** | ✅ Full CRUD, atomic server-side move. |
+| **SFTP** | ✅ Password or private key, host key verification, file browsing and transfer. |
 | **Local disk** | ✅ APFS clone copies, Trash-aware delete. |
 | Google Drive, Dropbox, OneDrive, SharePoint, Box, DRACOON, Files.com | ❌ Each needs an OAuth app registration with the vendor. See [#oauth-providers](CONTRIBUTING.md#adding-a-provider). |
-| FTP, FTPS, SFTP, SMB | ❌ Not HTTP; SFTP needs a vendored libssh2. |
+| FTP, FTPS, SMB | ❌ Not started. |
 | OpenStack Swift | ❌ Not started. |
 
 Help with any of the ❌ rows is very welcome — see
@@ -292,13 +327,8 @@ People usually arrive here looking for a **free S3 client for Mac**, an
 | Resumable multipart upload | Yes | Yes | Yes | Yes | Yes |
 | App size | **~6 MB** | ~200 MB | ~100 MB | ~80 MB | ~400 MB |
 | Google Drive / Dropbox / OneDrive | **Not yet** | Yes | Yes | Yes | No |
-| SFTP / FTP | **Not yet** | Yes | Yes | Yes | No |
+| SFTP / FTP | SFTP | Yes | Yes | Yes | No |
 | Telemetry | **None** | None | Varies | Varies | Yes |
-
-Openborld is younger and narrower than any of them. If you need SFTP or Google
-Drive today, Cyberduck is free and excellent. If you mainly move objects
-between S3 and Azure and want something small, fast, and hackable, that's the
-gap this fills.
 
 ---
 
@@ -322,7 +352,7 @@ you configure.
 Sources/
   OpenborldCore/        portable core — no SwiftUI, no AppKit
     Platform/           crypto, secret store, MIME table, migration
-    Providers/          Azure, S3 family, WebDAV, local disk
+    Providers/          Azure, S3 family, WebDAV, SFTP, local disk
     Transfers/          queue, progress, conflict policy
     Services/           HTTP, listing cache, settings, connections
     Models/             paths, items, connections, capabilities
@@ -331,14 +361,15 @@ Sources/
     Views/              window, sidebar, panes, sheets, design tokens
   OpenborldTestRunner/  the test suite
   CSQLite/              system sqlite3 module map
+  CLibSSH2/             libssh2 module map and socket adapter
 Tests/Support/
   mock_cloud.py         local Azure + S3 double
 ```
 
 Two rules hold the shape together:
 
-1. **Everything the UI touches goes through `StorageProvider`.** Adding a
-   provider never requires editing a view.
+1. **File operations go through `StorageProvider`.** Every provider uses the
+   same browser and transfer queue.
 2. **`OpenborldCore` imports no Apple-only framework** outside a platform
    guard. `Scripts/check-portability.sh` enforces it.
 
@@ -347,7 +378,7 @@ Two rules hold the shape together:
 ## Testing
 
 ```bash
-swift run openborld-tests              # 56 tests
+swift run openborld-tests              # 57 tests
 swift run openborld-tests --diagnose   # dump signature mismatches side by side
 ```
 
@@ -368,7 +399,7 @@ S3, with nothing but a `403` to debug from.
 | Target | macOS | Linux | Windows |
 |---|---|---|---|
 | `OpenborldCore` | ✅ verified in CI | ✅ verified in CI | 🟡 by construction, **unverified** |
-| `openborld-tests` | ✅ 56/56 | ✅ 56/56 | 🟡 unverified |
+| `openborld-tests` | ✅ 57/57 | ✅ 57/57 | 🟡 unverified |
 | `Openborld` (the app) | ✅ | ❌ impossible | ❌ impossible |
 
 The core's Apple-only dependencies were replaced: CryptoKit → swift-crypto,
@@ -377,13 +408,13 @@ UniformTypeIdentifiers → an explicit MIME table, `SQLite3` → a `CSQLite` sys
 module, and per-task URLSession delegates → a session-level delegate (per-task
 delegates don't exist in swift-corelibs-foundation).
 
-**Linux is verified in CI** on every push: the core builds and all 56 tests
+**Linux is verified in CI** on every push: the core builds and all 57 tests
 pass, including the Azure and S3 integration suites driving
 swift-corelibs-foundation's `URLSession`. Reproduce it locally with:
 
 ```bash
 docker run --rm -v "$PWD":/src -w /src swift:6.4 bash -c \
-  "apt-get update && apt-get install -y libsqlite3-dev python3 && \
+  "apt-get update && apt-get install -y libsqlite3-dev libssh2-1-dev pkg-config python3 && \
    swift build --product openborld-tests && swift run openborld-tests"
 ```
 
@@ -417,9 +448,9 @@ open a public issue.
 
 [MIT](LICENSE). Use it, fork it, ship it.
 
-Openborld bundles no third-party code. It depends on
-[swift-crypto](https://github.com/apple/swift-crypto) (Apache-2.0), Apple's own
-cryptography package.
+Openborld depends on [swift-crypto](https://github.com/apple/swift-crypto)
+(Apache-2.0). The macOS app bundle also includes [libssh2](https://libssh2.org/)
+(BSD-3-Clause) and [OpenSSL](https://openssl-library.org/) (Apache-2.0) for SFTP.
 
 ---
 

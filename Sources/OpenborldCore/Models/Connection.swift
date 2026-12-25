@@ -85,6 +85,8 @@ public enum SettingKey: String, Sendable {
     case basePath
     case useTLS
     case allowInsecureTLS
+    case hostKeyFingerprint
+    case hostKeyType
 
     // Local
     case rootPath

@@ -8,8 +8,12 @@ ROOT="$PWD"
 CONFIG="${1:-release}"
 APP="$ROOT/build/Openborld.app"
 
+SSH_PREFIX="$(bash "$ROOT/Scripts/build-sftp-dependencies.sh")"
+export PKG_CONFIG_PATH="$SSH_PREFIX/lib/pkgconfig"
+LINK_SFTP=(-Xlinker "$SSH_PREFIX/lib/libssl.a" -Xlinker "$SSH_PREFIX/lib/libcrypto.a")
+
 echo "▸ Compiling ($CONFIG)…"
-swift build -c "$CONFIG" --product Openborld
+swift build -c "$CONFIG" --product Openborld "${LINK_SFTP[@]}"
 
 BINARY="$(swift build -c "$CONFIG" --product Openborld --show-bin-path)/Openborld"
 [ -f "$BINARY" ] || { echo "✗ Binary not found at $BINARY"; exit 1; }
@@ -19,6 +23,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BINARY" "$APP/Contents/MacOS/Openborld"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
+cp "$ROOT/Scripts/install-sftp-mount-helper.sh" "$APP/Contents/Resources/"
+cp -R "$SSH_PREFIX/licenses" "$APP/Contents/Resources/"
 
 # The icon is generated rather than checked in as a binary blob, so it stays
 # reviewable and editable in source.

@@ -13,6 +13,27 @@ struct ConnectionEditor: View {
     @State private var secrets = ConnectionSecrets()
     @State private var testState: TestState = .untested
     @State private var searchText = ""
+    @State private var connectionTest: Task<Void, Never>?
+    @State private var approvedHostKeys: [SFTPEndpoint: String] = [:]
+    @State private var trustPrompt: TrustPrompt?
+
+    private struct SFTPEndpoint: Hashable {
+        let host: String
+        let port: String
+        let keyType: String
+
+        init(_ connection: Connection) {
+            host = connection.setting(.host).trimmingCharacters(in: .whitespacesAndNewlines)
+            port = connection.setting(.port, default: "22")
+            keyType = connection.setting(.hostKeyType, default: SFTPHostKeyType.automatic.rawValue)
+        }
+    }
+
+    private struct TrustPrompt {
+        let endpoint: SFTPEndpoint
+        let key: SFTPHostKeyTrustRequired
+        let saveOnSuccess: Bool
+    }
 
     private enum TestState: Equatable {
         case untested
@@ -31,6 +52,20 @@ struct ConnectionEditor: View {
         }
         .frame(width: 540, height: 540)
         .onAppear(perform: prepare)
+        .onDisappear { connectionTest?.cancel() }
+        .alert("Trust This SFTP Server?", isPresented: Binding(
+            get: { trustPrompt != nil },
+            set: { if !$0 { trustPrompt = nil } }
+        ), presenting: trustPrompt) { prompt in
+            Button("Trust and Connect") {
+                guard SFTPEndpoint(draft) == prompt.endpoint else { return }
+                approvedHostKeys[prompt.endpoint] = prompt.key.fingerprint
+                test(saveOnSuccess: prompt.saveOnSuccess)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { prompt in
+            Text("This is the first connection to \(prompt.key.host) on port \(prompt.key.port). Trust this key to continue and remember it for future connections.\n\n\(prompt.key.fingerprint)")
+        }
     }
 
     private func prepare() {
@@ -38,7 +73,18 @@ struct ConnectionEditor: View {
             kind = existing.kind
             draft = existing
             secrets = model.connections.secrets(for: existing.id)
+            if existing.kind == .sftp, let fingerprint = existing[.hostKeyFingerprint] {
+                approvedHostKeys[SFTPEndpoint(existing)] = fingerprint
+            }
         }
+    }
+
+    private var configuredDraft: Connection {
+        var connection = draft
+        if connection.kind == .sftp {
+            connection[.hostKeyFingerprint] = approvedHostKeys[SFTPEndpoint(connection)]
+        }
+        return connection
     }
 
     // MARK: - Provider picker
@@ -111,6 +157,7 @@ struct ConnectionEditor: View {
         )
         secrets = ConnectionSecrets()
         testState = .untested
+        approvedHostKeys.removeAll()
 
         // Sensible starting auth method per provider.
         switch provider {
@@ -146,6 +193,7 @@ struct ConnectionEditor: View {
                 if existing == nil {
                     Button("Change") { kind = nil }
                         .controlSize(.small)
+                        .disabled(testState == .testing)
                 }
             }
             .padding(18)
@@ -166,12 +214,15 @@ struct ConnectionEditor: View {
                         S3Form(draft: $draft, secrets: $secrets, provider: provider)
                     case .webdav, .nextcloud, .ownCloud:
                         WebDAVForm(draft: $draft, secrets: $secrets, provider: provider)
+                    case .sftp:
+                        SFTPForm(draft: $draft, secrets: $secrets)
                     default:
                         UnsupportedNotice(provider: provider)
                     }
                 }
                 .padding(18)
             }
+            .disabled(testState == .testing)
             .onChange(of: draft.settings) { testState = .untested }
             .onChange(of: secrets.values) { testState = .untested }
 
@@ -214,36 +265,53 @@ struct ConnectionEditor: View {
 
             Button(existing == nil ? "Save" : "Save Changes") { save() }
                 .keyboardShortcut(.defaultAction)
-                .disabled(!provider.isImplemented || draft.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(!provider.isImplemented || testState == .testing
+                          || draft.name.trimmingCharacters(in: .whitespaces).isEmpty)
         }
         .padding(.horizontal, 18)
         .frame(height: 50)
         .background(.bar)
     }
 
-    private func test() {
+    private func test(saveOnSuccess: Bool = false) {
+        connectionTest?.cancel()
         testState = .testing
-        let connection = draft
+        let connection = configuredDraft
         let credentials = secrets
-        Task {
+        connectionTest = Task {
             do {
                 try await ProviderRegistry.test(connection: connection, secrets: credentials)
+                guard !Task.isCancelled else { return }
                 testState = .passed
+                if saveOnSuccess { save() }
+            } catch let key as SFTPHostKeyTrustRequired {
+                guard !Task.isCancelled else { return }
+                testState = .untested
+                trustPrompt = TrustPrompt(endpoint: SFTPEndpoint(connection), key: key, saveOnSuccess: saveOnSuccess)
             } catch {
+                guard !Task.isCancelled else { return }
                 testState = .failed(TransferManager.describe(error))
             }
         }
     }
 
     private func save() {
+        let connection = configuredDraft
+        if connection.kind == .sftp, connection[.hostKeyFingerprint] == nil {
+            test(saveOnSuccess: true)
+            return
+        }
         do {
+            if connection.kind == .sftp {
+                _ = try ProviderFactory.make(connection: connection, secrets: secrets)
+            }
             if existing == nil {
-                try model.connections.add(draft, secrets: secrets)
-                model.show("Added “\(draft.name)”.", level: .success)
-                model.go(to: draft)
+                try model.connections.add(connection, secrets: secrets)
+                model.show("Added “\(connection.name)”.", level: .success)
+                model.go(to: connection)
             } else {
-                try model.connections.update(draft, secrets: secrets)
-                model.show("Updated “\(draft.name)”.", level: .success)
+                try model.connections.update(connection, secrets: secrets)
+                model.show("Updated “\(connection.name)”.", level: .success)
             }
             dismiss()
         } catch {

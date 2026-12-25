@@ -18,6 +18,10 @@ public enum ProviderFactory {
             return try S3Provider(connection: connection, secrets: secrets)
         case .webdav, .nextcloud, .ownCloud:
             return try WebDAVProvider(connection: connection, secrets: secrets)
+        #if os(macOS) || os(Linux)
+        case .sftp:
+            return try SFTPProvider(connection: connection, secrets: secrets)
+        #endif
         default:
             throw StorageError.unsupported(
                 "\(connection.kind.displayName) isn't supported yet."

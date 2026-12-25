@@ -591,4 +591,32 @@ func runUnitTests(_ h: Harness) async {
             )
         }
     }
+
+    #if os(macOS) || os(Linux)
+    await h.test("SFTP accepts new connections and validates saved fingerprints") {
+        var connection = Connection(name: "SFTP fixture", kind: .sftp)
+        connection[.host] = "sftp.example.com"
+        connection[.username] = "fixture"
+        var secrets = ConnectionSecrets()
+        secrets[.password] = "fixture"
+
+        let newProvider = try ProviderFactory.make(connection: connection, secrets: secrets)
+        await h.equal(newProvider.kind, .sftp, "factory accepts a new SFTP connection without a fingerprint")
+
+        for fingerprint in ["SHA256:invalid", "MD5:deadbeef"] {
+            connection[.hostKeyFingerprint] = fingerprint
+            do {
+                _ = try ProviderFactory.make(connection: connection, secrets: secrets)
+                await h.record("SFTP accepted a malformed saved fingerprint")
+            } catch StorageError.invalidConfiguration(let message) {
+                await h.expect(message.contains("fingerprint"), "error identifies the required fingerprint")
+            }
+        }
+
+        connection[.hostKeyFingerprint] = "SHA256:" + String(repeating: "A", count: 43)
+        let provider = try ProviderFactory.make(connection: connection, secrets: secrets)
+        await h.expect(ProviderKind.sftp.isImplemented, "SFTP is available in the provider picker")
+        await h.equal(provider.kind, .sftp, "factory builds an SFTP provider")
+    }
+    #endif
 }

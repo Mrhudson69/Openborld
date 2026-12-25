@@ -320,14 +320,31 @@ private struct ConnectionRow: View {
             model.pane(other).switchTo(connection: connection, path: .root)
         }
 
+        if connection.kind == .sftp {
+            Divider()
+            switch model.finderMounts.states[connection.id] {
+            case .mounting:
+                Button("Mounting in Finder…") {}.disabled(true)
+            case .mounted(let volume):
+                Button("Show in Finder") { model.showInFinder(volume) }
+                Button("Eject Finder Volume") { Task { await model.ejectFinderMount(connection) } }
+            case .ejecting:
+                Button("Ejecting Finder Volume…") {}.disabled(true)
+            case nil:
+                Button("Mount in Finder…") { model.presentation = .finderMount(connection) }
+            }
+        }
+
         if connection.kind != .local {
             Divider()
             Button("Reconnect") { model.connections.reconnect(connection.id) }
             Button("Edit…") { model.presentation = .editConnection(connection) }
             Divider()
             Button("Remove Connection", role: .destructive) {
-                model.connections.remove(connection.id)
+                Task { await model.removeConnection(connection) }
             }
+            .disabled(model.finderMounts.states[connection.id] == .mounting
+                      || model.finderMounts.states[connection.id] == .ejecting)
             if let message = status.message {
                 Divider()
                 Section("Last error") {

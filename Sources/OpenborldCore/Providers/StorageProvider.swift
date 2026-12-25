@@ -26,6 +26,7 @@ public protocol StorageProvider: AnyObject, Sendable {
     func createFolder(at path: RemotePath) async throws
     func createContainer(named name: String) async throws
     func delete(_ item: CloudItem) async throws
+    func deleteRecursively(_ item: CloudItem) async throws
 
     /// Server-side copy within this connection. Throws `.unsupported` when the
     /// provider can't, which tells the transfer engine to stream instead.

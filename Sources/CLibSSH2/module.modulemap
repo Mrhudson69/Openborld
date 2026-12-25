@@ -1,0 +1,5 @@
+module CLibSSH2 [system] {
+    header "include/shim.h"
+    link "ssh2"
+    export *
+}

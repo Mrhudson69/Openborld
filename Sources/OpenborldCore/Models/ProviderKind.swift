@@ -105,6 +105,10 @@ public enum ProviderKind: String, Codable, CaseIterable, Sendable, Identifiable 
     /// provider that would fail on first use.
     public var isImplemented: Bool {
         switch self {
+        #if os(macOS) || os(Linux)
+        case .sftp:
+            true
+        #endif
         case .local, .azureBlob, .s3, .s3Compatible, .backblazeB2, .gcs,
              .webdav, .nextcloud, .ownCloud:
             true

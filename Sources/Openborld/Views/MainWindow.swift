@@ -234,6 +234,8 @@ struct PresentationHost: View {
             ConnectionEditor(existing: nil)
         case .editConnection(let connection):
             ConnectionEditor(existing: connection)
+        case .finderMount(let connection):
+            FinderMountSheet(connection: connection)
         case .newFolder(let pane):
             TextPromptSheet(
                 title: "New Folder",

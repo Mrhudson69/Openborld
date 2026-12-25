@@ -1,5 +1,6 @@
 import SwiftUI
 import OpenborldCore
+import UniformTypeIdentifiers
 
 /// Azure Blob Storage credentials.
 ///
@@ -293,6 +294,110 @@ struct S3Form: View {
             .toggleStyle(.checkbox)
 
             AdvancedTransferSettings(draft: $draft)
+        }
+    }
+
+    private func setting(_ key: SettingKey) -> Binding<String> {
+        Binding(get: { draft.setting(key) }, set: { draft[key] = $0 })
+    }
+
+    private func binding(_ key: SecretKey) -> Binding<String> {
+        Binding(get: { secrets.secret(key) ?? "" }, set: { secrets[key] = $0 })
+    }
+}
+
+struct SFTPForm: View {
+    @Binding var draft: Connection
+    @Binding var secrets: ConnectionSecrets
+    @State private var importingKey = false
+    @State private var keyImportError: String?
+
+    private var method: Binding<SFTPAuthMethod> {
+        Binding(
+            get: { SFTPAuthMethod(rawValue: draft.setting(.authMethod)) ?? .password },
+            set: { draft[.authMethod] = $0.rawValue }
+        )
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 12) {
+                FormField(label: "Host") {
+                    TextField("sftp.example.com", text: setting(.host))
+                        .accessibilityLabel("Host")
+                        .textFieldStyle(.roundedBorder)
+                }
+                FormField(label: "Port") {
+                    TextField("22", text: setting(.port))
+                        .accessibilityLabel("Port")
+                        .textFieldStyle(.roundedBorder)
+                }
+                .frame(width: 80)
+            }
+            FormField(label: "Username") {
+                TextField("Username", text: setting(.username))
+                    .textFieldStyle(.roundedBorder)
+            }
+            Picker("Server Host Key Type", selection: Binding(
+                get: { SFTPHostKeyType(rawValue: draft.setting(.hostKeyType)) ?? .automatic },
+                set: { draft[.hostKeyType] = $0.rawValue }
+            )) {
+                ForEach(SFTPHostKeyType.allCases, id: \.self) { type in
+                    Text(type.displayName).tag(type)
+                }
+            }
+            FormField(label: "Base Path (optional)", hint: "Leave blank to start in the login directory.") {
+                TextField("/files", text: setting(.basePath))
+                    .accessibilityLabel("Base Path")
+                    .textFieldStyle(.roundedBorder)
+            }
+            Picker("Authentication", selection: method) {
+                Text("Password").tag(SFTPAuthMethod.password)
+                Text("Private Key").tag(SFTPAuthMethod.privateKey)
+            }
+            if method.wrappedValue == .password {
+                FormField(label: "Password") {
+                    SecretEditor(text: binding(.password), placeholder: "Password")
+                }
+            } else {
+                FormField(label: "SSH Private Key", hint: "The key is stored in your login Keychain.") {
+                    Button(secrets[.privateKey] == nil ? "Choose Private Key…" : "Replace Private Key…") {
+                        importingKey = true
+                    }
+                    .fileImporter(isPresented: $importingKey, allowedContentTypes: [.item], onCompletion: importKey)
+                    if let keyImportError {
+                        Text(keyImportError)
+                            .font(Theme.Typo.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+                FormField(label: "Key Passphrase (optional)") {
+                    SecretEditor(text: binding(.privateKeyPassphrase), placeholder: "Passphrase")
+                }
+            }
+        }
+    }
+
+    private func importKey(_ result: Result<URL, Error>) {
+        do {
+            let url = try result.get()
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            let limit = 128 * 1024
+            guard let data = try handle.read(upToCount: limit + 1),
+                  data.count <= limit,
+                  let key = String(data: data, encoding: .utf8),
+                  key.hasPrefix("-----BEGIN "), key.contains("PRIVATE KEY-----") else {
+                keyImportError = "Choose an OpenSSH or PEM private key file."
+                return
+            }
+            // OpenSSH private key blocks end in a newline.
+            secrets[.privateKey] = key.hasSuffix("\n") ? key : key + "\n"
+            keyImportError = nil
+        } catch {
+            keyImportError = "Couldn’t read the private key file."
         }
     }
 

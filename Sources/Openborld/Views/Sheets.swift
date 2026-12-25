@@ -93,6 +93,46 @@ struct TextPromptSheet: View {
     }
 }
 
+struct FinderMountSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var allowsWrites = false
+
+    let connection: Connection
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Mount in Finder").font(Theme.Typo.title)
+                Text(connection.name)
+                    .font(Theme.Typo.caption)
+                    .foregroundStyle(Theme.Ink.secondary)
+            }
+            Toggle("Allow writes", isOn: $allowsWrites)
+                .toggleStyle(.checkbox)
+            if allowsWrites {
+                Text("Finder changes upload in the background. Eject from Openborld to check for pending uploads. Other local users or processes may also be able to change files through the mount.")
+                    .font(Theme.Typo.caption)
+                    .foregroundStyle(Theme.Ink.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Mount") {
+                    let mode = allowsWrites
+                    dismiss()
+                    Task { await model.mountInFinder(connection, allowsWrites: mode) }
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(18)
+        .frame(width: 360)
+    }
+}
+
 struct DeleteConfirmSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss

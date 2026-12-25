@@ -62,21 +62,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ sender: NSApplication
     ) -> NSApplication.TerminateReply {
         let active = TransferManager.shared.activeCount
-        guard active > 0 else { return .terminateNow }
+        if active > 0 {
+            let alert = NSAlert()
+            alert.messageText = active == 1
+                ? "A transfer is still running."
+                : "\(active) transfers are still running."
+            alert.informativeText = "Quitting now will cancel them. Partially uploaded files may be left behind."
+            alert.alertStyle = .warning
+            alert.addButton(withTitle: "Cancel Transfers and Quit")
+            alert.addButton(withTitle: "Keep Transferring")
+            guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        }
 
-        let alert = NSAlert()
-        alert.messageText = active == 1
-            ? "A transfer is still running."
-            : "\(active) transfers are still running."
-        alert.informativeText = "Quitting now will cancel them. Partially uploaded files may be left behind."
-        alert.alertStyle = .warning
-        alert.addButton(withTitle: "Cancel Transfers and Quit")
-        alert.addButton(withTitle: "Keep Transferring")
-        return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+        guard SFTPFinderMounts.shared.hasWritableMounts else { return .terminateNow }
+        Task { @MainActor in
+            do {
+                try await SFTPFinderMounts.shared.ejectWritableMounts()
+                sender.reply(toApplicationShouldTerminate: true)
+            } catch {
+                sender.reply(toApplicationShouldTerminate: false)
+                let alert = NSAlert()
+                alert.messageText = "A writable Finder volume is still mounted."
+                alert.informativeText = error.localizedDescription
+                alert.alertStyle = .warning
+                alert.runModal()
+            }
+        }
+        return .terminateLater
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        SFTPFinderMounts.shared.stopAll()
     }
 }
 
